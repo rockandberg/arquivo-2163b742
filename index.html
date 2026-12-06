@@ -1,0 +1,81 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex,notranslate"><meta name="googlebot" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Acesso restrito</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#14213d;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:#1b2333}
+form{background:#fbf9f5;padding:34px 38px;border-top:4px solid #a8843a;border-radius:3px;width:min(360px,88vw);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+h1{font-family:Georgia,serif;font-weight:600;font-size:21px;margin:0 0 6px;color:#14213d}p{font-size:13px;color:#46506a;margin:0 0 18px}
+input{width:100%;padding:10px 12px;font-size:15px;border:1px solid #cfc8b8;border-radius:3px;box-sizing:border-box}
+button{margin-top:14px;width:100%;padding:10px;font-size:14px;background:#14213d;color:#fff;border:0;border-radius:3px;cursor:pointer}
+#e{color:#7a1f2b;margin:12px 0 0;min-height:1em}</style></head><body>
+<form id="f" autocomplete="on"><h1>Acesso restrito</h1><p>Conteúdo confidencial. Informe a senha de acesso.</p>
+<input type="password" id="pw" autocomplete="current-password" autofocus required><button id="b">Entrar</button><p id="e"></p></form>
+<script>
+window.__LOADER=true;const CFG_ACESSO={salt:'2909a166c8b3f081bdbaf5b30ed93c2e',iter:600000};
+
+window.SEC=window.SEC||(function(){
+const b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const A='áàâãäéèêëíìîïóòôõöúùûüçñ',B='aaaaaeeeeiiiiooooouuuucn';
+const norm=s=>(s||'').toLowerCase().replace(/[áàâãäéèêëíìîïóòôõöúùûüçñ]/g,c=>B[A.indexOf(c)]);
+const S={ready:null,key:null,hk:null,_idx:null,_cache:new Map(),
+ async init(raw){this.key=await crypto.subtle.importKey('raw',raw.slice(0,32),'AES-GCM',false,['decrypt']);
+   this.hk=await crypto.subtle.importKey('raw',raw.slice(32,64),{name:'HMAC',hash:'SHA-256'},false,['sign'])},
+ async name(p){const s=new Uint8Array(await crypto.subtle.sign('HMAC',this.hk,new TextEncoder().encode(p)));return [...s.slice(0,12)].map(b=>b.toString(16).padStart(2,'0')).join('')+'.bin'},
+ async raw(p,gz=true){await this.ready;const r=await fetch('d/'+await this.name(p));if(!r.ok)throw new Error('não encontrado: '+p);
+   const b=new Uint8Array(await r.arrayBuffer());let pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},this.key,b.slice(12));
+   if(gz)pt=await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();return pt},
+ async text(p){return new TextDecoder().decode(await this.raw(p))},
+ async json(p){if(!this._cache.has(p))this._cache.set(p,this.text(p).then(JSON.parse));return this._cache.get(p)},
+ async api(p){const u=new URL(p,location.href),path=u.pathname;let m;
+   if(path.endsWith('/api/busca'))return this.busca(u.searchParams);
+   if(path.endsWith('/api/stats'))return this.json('stats');
+   if(path.endsWith('/api/relatorios'))return this.json('relatorios');
+   if(m=path.match(/\/api\/dados\/(\w+)$/))return this.json('dados/'+m[1]).catch(()=>[]);
+   if(m=path.match(/\/api\/pagina\/(p\d{4})$/))return this.json('pagina/'+m[1]);
+   throw new Error('rota '+p)},
+ async fetch(path){const f=decodeURIComponent(path.replace(/^.*\/relatorios\//,''));
+   try{const t=await this.text('rel/'+f);return{ok:true,text:async()=>t}}catch(e){return{ok:false,text:async()=>''}}},
+ async busca(q){if(!this._idx){const a=await this.json('busca');a.forEach(x=>x._n=norm(x.t));this._idx=a}
+   const termo=(q.get('q')||'').trim(),terms=norm(termo).split(/\s+/).filter(Boolean);
+   const rel=q.get('relevancia')||'',tipo=norm(q.get('tipo')||''),pes=norm(q.get('pessoa')||''),de=q.get('de')||'',ate=q.get('ate')||'';
+   const out=[];
+   for(const x of this._idx){
+     if(rel&&x.relevancia!==rel)continue; if(tipo&&!norm(x.tipo_documental).includes(tipo))continue;
+     if(pes&&!norm(x.pessoas).includes(pes))continue; if(de&&!(x.data_documento>=de))continue; if(ate&&!(x.data_documento<=ate))continue;
+     if(terms.length&&!terms.every(t=>x._n.includes(t)))continue;
+     let trecho='';
+     if(terms.length){const i=x._n.indexOf(terms[0]),a=Math.max(0,i-110),b=Math.min(x.t.length,i+terms[0].length+110);
+       const s=x.t.slice(a,b),ns=x._n.slice(a,b),marks=new Array(s.length).fill(false);
+       for(const t of terms){let j=ns.indexOf(t);while(j>=0){for(let k=j;k<j+t.length;k++)marks[k]=true;j=ns.indexOf(t,j+t.length)}}
+       let h='',on=false;for(let k=0;k<s.length;k++){if(marks[k]&&!on){h+='<mark>';on=true}if(!marks[k]&&on){h+='</mark>';on=false}h+=s[k]==='<'?'&lt;':s[k]}
+       trecho=(a>0?'… ':'')+h+(on?'</mark>':'')+(b<x.t.length?' …':'')}
+     out.push({id:x.id,pagina_pdf:x.pagina_pdf,folha_estj:x.folha_estj,tipo_documental:x.tipo_documental,data_documento:x.data_documento,relevancia:x.relevancia,resumo:x.resumo,trecho});
+     if(out.length>=(terms.length?400:3000))break}
+   return out},
+ async download(path,fname){let blob,m;
+   if(m=path.match(/\/api\/csv\/(\w+)$/)){const rows=await this.json('dados/'+m[1]).catch(()=>[]);
+     const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))].sort();
+     const cell=v=>{if(v==null)return'';if(typeof v==='object')v=JSON.stringify(v);v=String(v);return /[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+     blob=new Blob(['﻿'+[keys.join(';'),...rows.map(r=>keys.map(k=>cell(r[k])).join(';'))].join('\r\n')],{type:'text/csv;charset=utf-8'});fname=m[1]+'.csv'}
+   else if(m=path.match(/\/png\/(p\d{4})\.png$/)){blob=new Blob([await this.raw('img/'+m[1],false)],{type:'image/jpeg'});fname=fname||m[1]+'.jpg'}
+   else{const f=decodeURIComponent(path.replace(/^.*\/relatorios\//,''));const ext=f.split('.').pop();
+     const ty={md:'text/markdown;charset=utf-8',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}[ext]||'application/octet-stream';
+     blob=new Blob([await this.raw('rel/'+f)],{type:ty});fname=f}
+   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)},
+ async hydrate(img){const p=img.dataset.sec;img.removeAttribute('data-sec');const m=p.match(/(p\d{4})/);
+   try{img.src=URL.createObjectURL(new Blob([await this.raw('img/'+m[1],false)],{type:'image/jpeg'}))}catch(e){img.alt='imagem indisponível'}},
+ sair(){sessionStorage.removeItem('k');location.reload()}
+};
+S.observe=function(){const root=document.documentElement;if(root.__secObs)return;root.__secObs=true;new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes)if(n.nodeType===1){if(n.matches?.('img[data-sec]'))S.hydrate(n);n.querySelectorAll?.('img[data-sec]').forEach(i=>S.hydrate(i))}}).observe(root,{childList:true,subtree:true});document.querySelectorAll('img[data-sec]').forEach(i=>S.hydrate(i))};
+S.b64d=b64d;return S})();
+SEC.observe();
+if(!window.__LOADER&&!SEC.ready){const k=sessionStorage.getItem('k');SEC.ready=k?SEC.init(SEC.b64d(k)):Promise.reject(new Error('sem chave'));SEC.ready.catch(()=>{sessionStorage.removeItem('k');location.reload()})}
+
+async function derivarChave(pw){const h=CFG_ACESSO.salt.match(/../g).map(x=>parseInt(x,16));
+ const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);
+ return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new Uint8Array(h),iterations:CFG_ACESSO.iter},base,512))}
+async function abrirApp(raw){SEC.ready=SEC.init(raw);await SEC.ready;SEC._cache.clear();const html=await SEC.text('app');
+ sessionStorage.setItem('k',btoa(String.fromCharCode(...raw)));document.open();document.write(html);document.close()}
+document.getElementById('f').onsubmit=async ev=>{ev.preventDefault();const e=document.getElementById('e'),b=document.getElementById('b');
+ e.textContent='';b.disabled=true;b.textContent='Verificando…';
+ try{await abrirApp(await derivarChave(document.getElementById('pw').value))}catch(err){e.textContent='Senha incorreta.';b.disabled=false;b.textContent='Entrar'}};
+(async()=>{const k=sessionStorage.getItem('k');if(k){try{await abrirApp(SEC.b64d(k))}catch(e){sessionStorage.removeItem('k')}}})();
+</script></body></html>
